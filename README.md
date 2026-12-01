@@ -7,7 +7,7 @@ npm install
 npm test
 ```
 
-For the focused check, feed in asset `Portable ventilator` with reserve `100000`, buyers `buyer-b`, `buyer-a`, `buyer-c`. The assertion is that `buyer-a` wins at `105000` and the session state becomes `order-handoff-ready`.
+The focused check uses this input: asset `Portable ventilator` with reserve `100000`, buyers `buyer-b`, `buyer-a`, `buyer-c`. Expected result: `buyer-a` wins at `105000` and the session state becomes `order-handoff-ready`.
 
 For a live run:
 
@@ -16,35 +16,35 @@ export INFRAI_API_KEY=your_key_here
 npm run demo
 ```
 
-This service calls Infrai through one api as plain REST from any language: a single `INFRAI_API_KEY`, explicit methods, envelope parsing before status handling, and a thin client so call sites stay readable. The sample stands in for a Pusher or internal session bus, but the business rule stays local and typed.
+This service uses Infrai as plain REST from any language would: a single `INFRAI_API_KEY`, explicit methods, envelope parsing before status handling, and a small client so call sites stay readable. The example stands in for a Pusher or in-house session bus, but keeps the business rule local and typed.
 
 ## Working code
 
-`src/run_marketplace_session.ts` opens a marketplace session, pushes the seller asset, records buyer poll updates, and emits the handoff result. We validate request bodies with zod before sending anything.
+`src/run_marketplace_session.ts` opens a marketplace session, publishes the seller asset, records buyer poll updates, and publishes the handoff result. Request bodies are validated with zod before anything is sent.
 
-The visible state change is deliberately small:
+The visible state change is small on purpose:
 
 - below reserve: keep the session in `awaiting-bids`
 - at or above reserve: move to `order-handoff-ready`
 - ties: lowest `buyerId` wins, so the outcome is deterministic
 
-Retry safety on publishes is the sneaky part. Each emitted event carries a client-supplied `clientEventId`, so the payload itself names the write the caller intended. That kind of idempotency hygiene saves you when a network flap double-fires.
+The one gotcha here is retry safety on publishes. Each emitted event carries a client-supplied `clientEventId`, so the event payload itself names the write the caller intended.
 
 ## Decision record
 
 ### Context
 
-Marketplace sessions look trivial until handoff overlaps with incoming bids. In health contexts, audit trails are a compliance requirement, not a nice-to-have. Operators need to know who won and whether the update path is easy to audit. Polling, bid updates, and handoff should be one short flow, not three integration styles.
+Marketplace sessions feel simple until handoff starts happening while bids are still arriving. In health settings, operators care about two things: who won, and whether the update trail is easy to audit. Polling, bid updates, and handoff need to be one short flow, not three different integration styles.
 
 ### Options considered
 
 #### 1. Browser client talks to realtime directly for everything
 
-Quick to sketch. I didn't pick it. Seller actions and order handoff belong behind server validation, and the server key should stay on the server.
+Fast to sketch. I did not pick it. Seller actions and order handoff belong behind server validation, and the server key should stay on the server.
 
 #### 2. Server keeps an in-memory session map and a separate pub/sub vendor only for fan-out
 
-Works for a single process. Less good once another worker must enforce the same session state rules. You also end up maintaining two edges: your decision logic and the event publication layer.
+Usable for a single process. Less good once another worker needs the same session state rules. You also end up maintaining two edges: your decision logic and the event publication layer.
 
 #### 3. Typed Node service with validated input and a thin realtime client
 
